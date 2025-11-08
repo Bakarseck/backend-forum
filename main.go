@@ -2,62 +2,31 @@ package main
 
 import (
 	"log"
-	"net/http"
+	"time"
 
-	"backend-go/internals/models"
+	"backend-go/internals/handlers"
 
-	"gorm.io/driver/sqlite"
-	"gorm.io/gorm"
-
-	"golang.org/x/crypto/bcrypt"
+	"github.com/gin-contrib/cors"
 
 	"github.com/gin-gonic/gin"
 )
 
 func main() {
-	// Create a Gin router with default middleware (logger and recovery)
 	r := gin.Default()
 
-	db, err := gorm.Open(sqlite.Open("forum.db"), &gorm.Config{})
-	if err != nil {
-		log.Fatalf("failed to connect database: %v", err)
-	}
+	r.Use(cors.New(cors.Config{
+		AllowOrigins:     []string{"http://localhost:3000"},
+		AllowMethods:     []string{"POST", "GET", "PUT", "PATCH", "OPTIONS"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "x-api-key"},
+		ExposeHeaders:    []string{"Content-Length"},
+		AllowCredentials: true,
+		AllowOriginFunc: func(origin string) bool {
+			return origin == "http://localhost:3000"
+		},
+		MaxAge: 12 * time.Hour,
+	}))
 
-	db.AutoMigrate(&models.User{})
-
-	r.POST("/register", func(c *gin.Context) {
-		u := models.User{}
-
-		if err := c.ShouldBindJSON(&u); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-			return
-		}
-
-		if err := db.Where("email = ?", u.Email).First(&models.User{}).Error; err == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Email already in use"})
-			return
-		}
-
-		if err := db.Where("username = ?", u.Username).First(&models.User{}).Error; err == nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "Username already in use"})
-			return
-		}
-
-		hashed, err := bcrypt.GenerateFromPassword([]byte(u.Password), bcrypt.DefaultCost)
-		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to hash password"})
-			return
-		}
-
-		u.Password = string(hashed)
-
-		if err := db.Create(&u).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to create user"})
-			return
-		}
-
-		c.JSON(http.StatusOK, gin.H{"message": "User registered successfully", "user": u})
-	})
+	r.POST("/register", handlers.Register)
 
 	if err := r.Run(); err != nil {
 		log.Fatalf("failed to run server: %v", err)
